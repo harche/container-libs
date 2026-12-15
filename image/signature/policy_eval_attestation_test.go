@@ -24,7 +24,7 @@ func TestVerifiedAttestationIdentity(t *testing.T) {
 	other, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)
 	keys := []crypto.PublicKey{key.Public()}
-	makeBundle := func(names ...string) []byte {
+	makeBundle := func(body map[string]any, names ...string) []byte {
 		t.Helper()
 		var subjects []map[string]any
 		for _, name := range names {
@@ -32,7 +32,7 @@ func TestVerifiedAttestationIdentity(t *testing.T) {
 		}
 		data, err := json.Marshal(map[string]any{
 			"_type": "https://in-toto.io/Statement/v0.1", "subject": subjects,
-			"predicateType": predicate, "predicate": map[string]any{},
+			"predicateType": predicate, "predicate": body,
 		})
 		require.NoError(t, err)
 		const mediaType = "application/vnd.in-toto+json"
@@ -49,8 +49,8 @@ func TestVerifiedAttestationIdentity(t *testing.T) {
 		require.NoError(t, err)
 		return payload
 	}
-	valid := makeBundle(repo)
-	id, err := verifiedAttestationIdentity(valid, []crypto.PublicKey{other.Public(), key.Public()}, d, predicate)
+	valid := makeBundle(map[string]any{}, repo)
+	id, err := verifiedAttestationIdentity(valid, []crypto.PublicKey{other.Public(), key.Public()}, d, predicate, "")
 	require.NoError(t, err)
 	require.Equal(t, repo+"@"+d.String(), id)
 	testImageAndSig(t, NewPRMMatchRepoDigestOrExact(), id, id, true)
@@ -60,6 +60,25 @@ func TestVerifiedAttestationIdentity(t *testing.T) {
 	remap, err := NewPRMRemapIdentity("mirror.example.com", "registry.example.com")
 	require.NoError(t, err)
 	testImageAndSig(t, remap, "mirror.example.com/team/app@"+d.String(), id, true)
+
+	const field = "docker-reference"
+	tagged := makeBundle(map[string]any{field: repo + ":v1"}, repo)
+	ref, err := verifiedAttestationIdentity(tagged, keys, d, predicate, field)
+	require.NoError(t, err)
+	require.Equal(t, repo+":v1", ref)
+	testImageAndSig(t, NewPRMMatchRepoDigestOrExact(), repo+":v1", ref, true)
+	testImageAndSig(t, NewPRMMatchRepoDigestOrExact(), repo+":v2", ref, false)
+	testImageAndSig(t, NewPRMMatchRepoDigestOrExact(), id, ref, true)
+	testImageAndSig(t, remap, "mirror.example.com/team/app:v1", ref, true)
+	testImageAndSig(t, remap, "mirror.example.com/team/app:v2", ref, false)
+	_, err = verifiedAttestationIdentity(valid, keys, d, predicate, field)
+	require.Error(t, err)
+	for _, claim := range []any{nil, 1, "", "app:v1", repo, id, repo + ":v1@" + d.String(), "registry.example.com/team/other:v1"} {
+		payload := makeBundle(map[string]any{field: claim}, repo)
+		_, err := verifiedAttestationIdentity(payload, keys, d, predicate, field)
+		assert.Error(t, err, "claim %v", claim)
+	}
+
 	for i, tc := range []struct {
 		payload   []byte
 		keys      []crypto.PublicKey
@@ -69,11 +88,11 @@ func TestVerifiedAttestationIdentity(t *testing.T) {
 		{valid, keys, d, "https://example.com/other"},
 		{valid, keys, digest.FromString("another manifest"), predicate},
 		{valid, []crypto.PublicKey{other.Public()}, d, predicate},
-		{makeBundle(""), keys, d, predicate},
-		{makeBundle(repo, repo), keys, d, predicate},
+		{makeBundle(map[string]any{}, ""), keys, d, predicate},
+		{makeBundle(map[string]any{}, repo, repo), keys, d, predicate},
 		{[]byte("{}"), keys, d, predicate},
 	} {
-		_, err := verifiedAttestationIdentity(tc.payload, tc.keys, tc.digest, tc.predicate)
+		_, err := verifiedAttestationIdentity(tc.payload, tc.keys, tc.digest, tc.predicate, "")
 		assert.Error(t, err, "case %d", i)
 	}
 }

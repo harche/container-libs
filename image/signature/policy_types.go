@@ -151,6 +151,9 @@ type prSigstoreSigned struct {
 
 	// AttestationPredicateType, when set, requires this signed assertion instead of a simple signature.
 	AttestationPredicateType string `json:"attestationPredicateType,omitempty"`
+
+	// AttestationIdentity selects the signed reference. Empty uses the subject's repository and digest.
+	AttestationIdentity string `json:"attestationIdentity,omitempty"`
 }
 
 // PRSigstoreSignedFulcio contains Fulcio configuration options for a "sigstoreSigned" PolicyRequirement.

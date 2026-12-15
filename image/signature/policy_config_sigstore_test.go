@@ -422,6 +422,15 @@ func TestPRSigstoreSignedUnmarshalJSON(t *testing.T) {
 	const start = `{"type":"sigstoreSigned","keyPath":"/key.pub","attestationPredicateType":`
 	require.NoError(t, json.Unmarshal([]byte(start+`"https://example.com/approval"}`), &approval))
 	assert.Equal(t, "https://example.com/approval", approval.AttestationPredicateType)
+	require.NoError(t, json.Unmarshal([]byte(start+`"https://example.com/identity","attestationIdentity":"docker-reference"}`), &approval))
+	assert.Equal(t, "docker-reference", approval.AttestationIdentity)
+	for _, input := range []string{
+		`{"type":"sigstoreSigned","keyPath":"/key.pub","attestationIdentity":"docker-reference"}`,
+		start + `"https://example.com/identity","attestationIdentity":"unknown"}`,
+		start + `"https://example.com/identity","attestationIdentity":null}`,
+	} {
+		assert.Error(t, json.Unmarshal([]byte(input), &approval))
+	}
 	for _, suffix := range []string{`""}`, `null}`, `"https://example.com/approval","rekorPublicKeyPath":"/rekor.pub"}`} {
 		assert.Error(t, json.Unmarshal([]byte(start+suffix), &approval))
 	}

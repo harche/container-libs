@@ -50,7 +50,7 @@ func (pr *prSigstoreSigned) verifyAttestation(ctx context.Context, image private
 		if !ok || sig.UntrustedMIMEType() != signature.SigstoreBundleMIMEType {
 			continue
 		}
-		name, err := verifiedAttestationIdentity(sig.UntrustedPayload(), trust.publicKeys, d, pr.AttestationPredicateType)
+		name, err := verifiedAttestationIdentity(sig.UntrustedPayload(), trust.publicKeys, d, pr.AttestationPredicateType, pr.AttestationIdentity)
 		if err != nil {
 			lastErr = err
 			continue
@@ -67,8 +67,8 @@ func (pr *prSigstoreSigned) verifyAttestation(ctx context.Context, image private
 }
 
 // verifiedAttestationIdentity binds the name and digest from the same signed subject.
-// A repository plus its verified digest is a canonical reference, never a tag.
-func verifiedAttestationIdentity(payload []byte, keys []crypto.PublicKey, d digest.Digest, predicate string) (string, error) {
+// An optional tagged reference must be signed in the same statement and name that repository.
+func verifiedAttestationIdentity(payload []byte, keys []crypto.PublicKey, d digest.Digest, predicate, identityField string) (string, error) {
 	var b bundle.Bundle
 	if err := b.UnmarshalJSON(payload); err != nil {
 		return "", err
@@ -105,6 +105,20 @@ func verifiedAttestationIdentity(payload []byte, keys []crypto.PublicKey, d dige
 		repo, err := reference.ParseNamed(stmt.Subject[0].GetName())
 		if err != nil || !reference.IsNameOnly(repo) {
 			return "", errors.New("expected a signed, fully qualified repository name")
+		}
+		if identityField != "" {
+			claim := stmt.GetPredicate().GetFields()[identityField].GetStringValue()
+			ref, err := reference.ParseNamed(claim)
+			if err != nil {
+				return "", fmt.Errorf("missing or invalid signed %s", identityField)
+			}
+			if _, tagged := ref.(reference.NamedTagged); !tagged {
+				return "", fmt.Errorf("signed %s must include a tag", identityField)
+			}
+			if _, digested := ref.(reference.Digested); digested || ref.Name() != repo.Name() {
+				return "", fmt.Errorf("signed %s must be a tag in the subject repository", identityField)
+			}
+			return ref.String(), nil
 		}
 		identity, err := reference.WithDigest(repo, d)
 		if err != nil {
