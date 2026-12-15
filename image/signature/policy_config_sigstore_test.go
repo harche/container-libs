@@ -418,6 +418,14 @@ func tryUnmarshalModifiedSigstoreSigned(t *testing.T, pr *prSigstoreSigned, vali
 }
 
 func TestPRSigstoreSignedUnmarshalJSON(t *testing.T) {
+	var approval prSigstoreSigned
+	const start = `{"type":"sigstoreSigned","keyPath":"/key.pub","attestationPredicateType":`
+	require.NoError(t, json.Unmarshal([]byte(start+`"https://example.com/approval"}`), &approval))
+	assert.Equal(t, "https://example.com/approval", approval.AttestationPredicateType)
+	for _, suffix := range []string{`""}`, `null}`, `"https://example.com/approval","rekorPublicKeyPath":"/rekor.pub"}`} {
+		assert.Error(t, json.Unmarshal([]byte(start+suffix), &approval))
+	}
+
 	keyDataTests := policyJSONUmarshallerTests[PolicyRequirement]{
 		newDest: func() json.Unmarshaler { return &prSigstoreSigned{} },
 		newValidObject: func() (PolicyRequirement, error) {

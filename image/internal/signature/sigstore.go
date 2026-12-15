@@ -7,6 +7,8 @@ import (
 )
 
 const (
+	// SigstoreBundleMIMEType is the artifact and layer media type for v0.3 bundles.
+	SigstoreBundleMIMEType = "application/vnd.dev.sigstore.bundle.v0.3+json"
 	// from sigstore/cosign/pkg/types.SimpleSigningMediaType
 	SigstoreSignatureMIMEType = "application/vnd.dev.cosign.simplesigning.v1+json"
 	// from sigstore/cosign/pkg/oci/static.SignatureAnnotationKey

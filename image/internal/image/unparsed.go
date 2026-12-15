@@ -94,6 +94,18 @@ func (i *UnparsedImage) expectedManifestDigest() (digest.Digest, bool) {
 	return "", false
 }
 
+// UntrustedSigstoreBundles retrieves unverified bundles from transports that support them.
+// Unlike signatures these are only fetched for a policy explicitly requiring an attestation.
+func (i *UnparsedImage) UntrustedSigstoreBundles(ctx context.Context) ([]signature.Signature, error) {
+	src, ok := i.src.(interface {
+		GetSigstoreBundles(context.Context, *digest.Digest) ([]signature.Signature, error)
+	})
+	if !ok {
+		return nil, fmt.Errorf("image source does not support Sigstore bundle discovery")
+	}
+	return src.GetSigstoreBundles(ctx, i.instanceDigest)
+}
+
 // Signatures is like ImageSource.GetSignatures, but the result is cached; it is OK to call this however often you need.
 func (i *UnparsedImage) Signatures(ctx context.Context) ([][]byte, error) {
 	// It would be consistent to make this an internal/unparsedimage/impl.Compat wrapper,

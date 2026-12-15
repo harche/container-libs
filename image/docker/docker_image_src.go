@@ -1030,6 +1030,19 @@ const maxReferrersLayerFetches = 512
 // logged and skipped rather than returned, because the Referrers API can return unrelated or
 // corrupt artifacts that should not block discovery of valid signatures.
 func (s *dockerImageSource) appendSignaturesFromReferrers(ctx context.Context, dest *[]signature.Signature, instanceDigest *digest.Digest) ([]imgspecv1.Descriptor, error) {
+	return s.appendReferrerLayers(ctx, dest, instanceDigest, sigstoreReferrerArtifactType, signature.SigstoreSignatureMIMEType)
+}
+
+// GetSigstoreBundles returns unverified v0.3 bundles only for explicit attestation policies.
+// Keep these separate from normal signatures so copying an image never republishes them as signatures.
+func (s *dockerImageSource) GetSigstoreBundles(ctx context.Context, instanceDigest *digest.Digest) ([]signature.Signature, error) {
+	var bundles []signature.Signature
+	_, err := s.appendReferrerLayers(ctx, &bundles, instanceDigest, signature.SigstoreBundleMIMEType, signature.SigstoreBundleMIMEType)
+	return bundles, err
+}
+
+// appendReferrerLayers reads layers of the requested type from matching OCI artifacts.
+func (s *dockerImageSource) appendReferrerLayers(ctx context.Context, dest *[]signature.Signature, instanceDigest *digest.Digest, artifactType, layerType string) ([]imgspecv1.Descriptor, error) {
 	if !s.c.useSigstoreAttachments {
 		logrus.Debugf("Not looking for sigstore referrers: disabled by configuration")
 		return nil, nil
@@ -1040,7 +1053,7 @@ func (s *dockerImageSource) appendSignaturesFromReferrers(ctx context.Context, d
 		return nil, err
 	}
 
-	index, _, err := s.c.getReferrers(ctx, s.physicalRef, manifestDigest, sigstoreReferrerArtifactType)
+	index, _, err := s.c.getReferrers(ctx, s.physicalRef, manifestDigest, artifactType)
 	if err != nil {
 		return nil, err
 	}
@@ -1051,15 +1064,16 @@ func (s *dockerImageSource) appendSignaturesFromReferrers(ctx context.Context, d
 	logrus.Debugf("Found %d referrers for %s", len(index.Manifests), manifestDigest)
 	var fetched []imgspecv1.Descriptor
 	totalLayersFetched := 0
+accept := func(t string) bool { return t == artifactType }
 referrers:
-	for ociManifest := range s.c.sigstoreReferrerManifests(ctx, s.physicalRef, manifestDigest, index) {
+	for ociManifest := range s.c.referrerManifests(ctx, s.physicalRef, manifestDigest, index, accept) {
 		// We don’t benefit from a real BlobInfoCache here because we never try to reuse/mount attachment payloads.
 		for layerIndex, layer := range ociManifest.Layers {
 			if totalLayersFetched >= maxReferrersLayerFetches {
 				logrus.Debugf("Reached total layer fetch limit (%d), skipping remaining layers", maxReferrersLayerFetches)
 				break referrers
 			}
-			if layer.MediaType != signature.SigstoreSignatureMIMEType {
+			if layer.MediaType != layerType {
 				logrus.Debugf("Skipping referrer layer %s: unexpected MIME type %q", layer.Digest.String(), layer.MediaType)
 				continue
 			}

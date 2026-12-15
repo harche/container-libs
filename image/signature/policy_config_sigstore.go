@@ -143,6 +143,19 @@ func PRSigstoreSignedWithSignedIdentity(signedIdentity PolicyReferenceMatch) PRS
 	}
 }
 
+// PRSigstoreSignedWithAttestationPredicateType requires an in-toto attestation
+// of the specified type instead of a simple signing signature. The predicate type
+// itself must represent approval: the predicate body is not evaluated.
+func PRSigstoreSignedWithAttestationPredicateType(predicateType string) PRSigstoreSignedOption {
+	return func(pr *prSigstoreSigned) error {
+		if predicateType == "" || pr.AttestationPredicateType != "" {
+			return InvalidPolicyFormatError("attestationPredicateType must be non-empty and specified once")
+		}
+		pr.AttestationPredicateType = predicateType
+		return nil
+	}
+}
+
 // newPRSigstoreSigned is NewPRSigstoreSigned, except it returns the private type.
 func newPRSigstoreSigned(options ...PRSigstoreSignedOption) (*prSigstoreSigned, error) {
 	res := prSigstoreSigned{
@@ -200,6 +213,9 @@ func newPRSigstoreSigned(options ...PRSigstoreSignedOption) (*prSigstoreSigned, 
 		return nil, InvalidPolicyFormatError("rekorPublickeyPath, rekorPublicKeyPaths, rekorPublickeyData and rekorPublicKeyDatas are not supported for pki")
 	}
 
+	if res.AttestationPredicateType != "" && (res.Fulcio != nil || res.PKI != nil || rekorSources != 0) {
+		return nil, InvalidPolicyFormatError("attestationPredicateType requires public keys without Rekor")
+	}
 	if res.SignedIdentity == nil {
 		return nil, InvalidPolicyFormatError("signedIdentity not specified")
 	}
@@ -235,7 +251,7 @@ var _ json.Unmarshaler = (*prSigstoreSigned)(nil)
 func (pr *prSigstoreSigned) UnmarshalJSON(data []byte) error {
 	*pr = prSigstoreSigned{}
 	var tmp prSigstoreSigned
-	var gotKeyPath, gotKeyPaths, gotKeyData, gotKeyDatas, gotFulcio, gotPKI bool
+	var gotKeyPath, gotKeyPaths, gotKeyData, gotKeyDatas, gotFulcio, gotPKI, gotPredicate bool
 	var gotRekorPublicKeyPath, gotRekorPublicKeyPaths, gotRekorPublicKeyData, gotRekorPublicKeyDatas bool
 	var fulcio prSigstoreSignedFulcio
 	var pki prSigstoreSignedPKI
@@ -274,6 +290,9 @@ func (pr *prSigstoreSigned) UnmarshalJSON(data []byte) error {
 		case "pki":
 			gotPKI = true
 			return &pki
+		case "attestationPredicateType":
+			gotPredicate = true
+			return &tmp.AttestationPredicateType
 		case "signedIdentity":
 			return &signedIdentity
 		default:
@@ -326,6 +345,9 @@ func (pr *prSigstoreSigned) UnmarshalJSON(data []byte) error {
 	}
 	if gotPKI {
 		opts = append(opts, PRSigstoreSignedWithPKI(&pki))
+	}
+	if gotPredicate {
+		opts = append(opts, PRSigstoreSignedWithAttestationPredicateType(tmp.AttestationPredicateType))
 	}
 	opts = append(opts, PRSigstoreSignedWithSignedIdentity(tmp.SignedIdentity))
 

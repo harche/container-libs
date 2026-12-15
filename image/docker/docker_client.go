@@ -1573,6 +1573,11 @@ func isSigstoreReferrerArtifactType(artifactType string) bool {
 // Individual fetch/parse errors are logged and skipped rather than reported, because the Referrers
 // API can return unrelated or corrupt artifacts that should not block processing of valid signatures.
 func (c *dockerClient) sigstoreReferrerManifests(ctx context.Context, ref dockerReference, subject digest.Digest, index *imgspecv1.Index) iter.Seq[*manifest.OCI1] {
+	return c.referrerManifests(ctx, ref, subject, index, isSigstoreReferrerArtifactType)
+}
+
+// referrerManifests retrieves only manifests matching the requested artifact type and subject.
+func (c *dockerClient) referrerManifests(ctx context.Context, ref dockerReference, subject digest.Digest, index *imgspecv1.Index, accept func(string) bool) iter.Seq[*manifest.OCI1] {
 	return func(yield func(*manifest.OCI1) bool) {
 		// The registry was asked to filter by artifactType, but is allowed to ignore that, so filter again here.
 		manifestsFetched := 0
@@ -1585,8 +1590,8 @@ func (c *dockerClient) sigstoreReferrerManifests(ctx context.Context, ref docker
 				logrus.Debugf("Reached referrer processing limit (%d), skipping remaining", maxReferrersToProcess)
 				return
 			}
-			if !isSigstoreReferrerArtifactType(referrer.ArtifactType) {
-				logrus.Debugf("Skipping referrer %s: artifact type %q is not a sigstore signature", referrer.Digest.String(), referrer.ArtifactType)
+			if !accept(referrer.ArtifactType) {
+				logrus.Debugf("Skipping referrer %s: unexpected artifact type %q", referrer.Digest.String(), referrer.ArtifactType)
 				continue
 			}
 			if err := referrer.Digest.Validate(); err != nil { // Make sure referrer.Digest.String() doesn’t contain any unexpected characters

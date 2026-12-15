@@ -148,6 +148,9 @@ type prSigstoreSigned struct {
 	// Defaults to "matchRepoDigestOrExact" if not specified.
 	// Note that /usr/bin/cosign interoperability might require using repo-only matching.
 	SignedIdentity PolicyReferenceMatch `json:"signedIdentity"`
+
+	// AttestationPredicateType, when set, requires this signed assertion instead of a simple signature.
+	AttestationPredicateType string `json:"attestationPredicateType,omitempty"`
 }
 
 // PRSigstoreSignedFulcio contains Fulcio configuration options for a "sigstoreSigned" PolicyRequirement.
